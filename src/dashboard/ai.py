@@ -33,7 +33,7 @@ from sqlalchemy.engine import Engine
 from dashboard.config import AISettings, PROJECT_ROOT, Settings, load_settings
 from dashboard.insights import Fact, Insight, build_candidates, narrative_facts, news_items, news_line, recency, score
 
-PROMPT_VERSION = "v9"   # v2: rule 6 (estimates, never "will"); v3 (19 Oct 2026): page briefs + options to consider;
+PROMPT_VERSION = "v10"   # v2: rule 6 (estimates, never "will"); v3 (19 Oct 2026): page briefs + options to consider;
                         # v4 (20 Oct 2026): storytelling - brief as Situation/Complication/Resolution, chart captions, start here
                         # v5 (25 Oct 2026): action title + so-what caption per chart, chart-specific evidence,
                         #   every item number-checked on its own (one bad caption no longer discards the rest)
@@ -46,6 +46,8 @@ PROMPT_VERSION = "v9"   # v2: rule 6 (estimates, never "will"); v3 (19 Oct 2026)
                         #   'cancelled out', page 5 may explain the operating margin
                         # v9 (3 Nov 2026): article summaries (Finnhub) given as context; one checked context clause
                         #   per page's headline, no numbers from news
+                        # v10 (24 Nov 2026): page-1 story roles fixed by code (situation = top insight, complication =
+                        #   its calculated why or the main risk, resolution = code sentence); the AI words two lines
 
 SYSTEM = """You are a briefing analyst for airline executives.
 Rules you must follow:
@@ -342,7 +344,10 @@ def round1_prompt(cands: list[Insight], company: str) -> str:
             f"Insights:\n{items}\n\nReturn every id exactly once.")
 
 
-def round2_prompt(top: list[Insight], company: str, feedback: str = "", whys: list[Insight] | None = None) -> str:
+def round2_prompt(top: list[Insight], company: str, feedback: str = "", whys: list[Insight] | None = None,
+                  roles: "StoryRoles | None" = None) -> str:
+    if roles:
+        return _round2_roles_prompt(roles, company, feedback)
     blocks = []
     for c in list(top) + list(whys or []):
         facts = "\n".join(f'    - id: {f.id} | {f.label} | display: "{f.display()}"' for f in c.facts) or "    (no numbers)"
@@ -360,6 +365,27 @@ def round2_prompt(top: list[Insight], company: str, feedback: str = "", whys: li
             f"page 4 What-if, page 5 Company Detail), never investment advice.\n"
             f"- situation and complication must not repeat each other: the situation is WHAT happened (one number), "
             f"the complication is WHY (the calculated parts).\n"
+            f"- fact_ids_used: ids of every fact whose number you cite.\n\n" + "\n".join(blocks) + fb)
+
+
+def _round2_roles_prompt(roles: "StoryRoles", company: str, feedback: str = "") -> str:
+    """v10: the story's roles are fixed by code; the AI words two lines and the headline."""
+    def block(tag, c):
+        facts = "\n".join(f'    - id: {f.id} | {f.label} | display: "{f.display()}"' for f in c.facts) or "    (no numbers)"
+        return f"- {tag}: {c.title}{' [CALCULATED WHY]' if c.type == 'driver' else ''}\n  summary: {c.summary}\n  facts:\n{facts}"
+    blocks = [block("SITUATION insight", roles.situation)] + ([block("COMPLICATION insight", roles.complication)] if roles.complication else [])
+    fb = f"\n\nYour previous draft was rejected: {feedback} Rewrite it using only the display values listed." if feedback else ""
+    comp_rule = ("ONE sentence from the COMPLICATION insight only: " + ("why the situation number changed. Say 'mostly because' "
+                 "only when its summary says so, naming the same driver; if it says 'no single driver' or 'cancelled out', say that."
+                 if roles.complication and roles.complication.type == "driver" else
+                 "what could make the situation harder (the risk it shows), with its number. No cause words.")
+                 if roles.complication else "leave empty.")
+    return (f"Write the briefing for {company}'s executives as a short story a busy reader takes in at a glance. "
+            f"The story's parts are fixed; word them only.\n"
+            f"- headline: at most 12 words, the single takeaway of the SITUATION insight, with its number.\n"
+            f"- situation (WHAT HAPPENED): ONE sentence from the SITUATION insight only, with its number, led by a comparison.\n"
+            f"- complication: {comp_rule}\n"
+            f"- resolution: leave empty (the code writes it).\n"
             f"- fact_ids_used: ids of every fact whose number you cite.\n\n" + "\n".join(blocks) + fb)
 
 
@@ -492,8 +518,56 @@ def check_wording(brief: str, terms: dict[str, list[str]]) -> list[str]:
     return hits
 
 
-def template_brief(top: list[Insight], company: str) -> Round2:
-    """Deterministic fallback: the computed summaries themselves (always correct), in story order."""
+@dataclass
+class StoryRoles:
+    """v10: code decides the page-1 story; the AI only words it. situation = the top insight; complication =
+    the calculated 'why' of that same number if there is one, otherwise the main market risk (what could make
+    it worse); resolution = a fixed sentence pointing to the page that shows the complication."""
+    situation: Insight
+    complication: Insight | None
+    resolution: str
+    page: int
+
+
+def _metric_of(c: Insight) -> str:
+    return c.id.split(":", 1)[1] if ":" in c.id else ""
+
+
+RESOLUTION = {
+    "driver": ("See page 5 for how {m} moved quarter by quarter, and page 2 for how it compares with the peers.", 5),
+    "exposure": ("Check page 3 for how strongly fuel and interest rates move the results, then test larger moves on page 4.", 3),
+    "market_position": ("Check page 3 for how strongly this market driver moves the results, then test larger moves on page 4.", 3),
+    "peer_gap": ("Compare the airlines on page 2 before deciding what to act on.", 2),
+    "valuation": ("Compare the airlines on page 2 before deciding what to act on.", 2),
+    "scenario": ("Test other shocks on page 4; the estimates depend on the assumptions listed there.", 4),
+    "scenario_latest": ("Test other shocks on page 4; the estimates depend on the assumptions listed there.", 4),
+    "trend": ("See page 5 for how the KPIs moved quarter by quarter.", 5),
+    "change_point": ("See page 5 for how the KPIs moved quarter by quarter.", 5),
+}
+
+
+def story_roles(top: list[Insight], cands: list[Insight], whys: list[Insight] | None = None) -> StoryRoles:
+    sit = top[0]
+    m = _metric_of(sit)
+    comp = next((d for d in (whys or []) if d.facts and _metric_of(d) == m), None)          # its own calculated why
+    if comp is None:                                                                     # else what could make it worse
+        comp = next((c for c in sorted(cands, key=lambda c: c.score, reverse=True)
+                     if c.type == "exposure" and c.facts and c.id != sit.id), None)
+    if comp is None:
+        comp = next((c for c in top[1:] if c.facts), None)
+    kind = comp.type if comp else sit.type
+    text_, page = RESOLUTION.get(kind, ("Start on page 2 to see the comparison behind this.", 2))
+    label = re.sub(r"^why\s+|\s+changed$", "", (comp.title if comp else ""), flags=re.IGNORECASE).lower() or "this KPI"
+    return StoryRoles(sit, comp, text_.format(m=label), page)
+
+
+def template_brief(top: list[Insight], company: str, roles: StoryRoles | None = None) -> Round2:
+    """Deterministic fallback: the computed summaries themselves (always correct), in the same story roles."""
+    if roles:
+        c = roles.complication
+        ids = [f.id for x in (roles.situation, c) if x for f in x.facts]
+        return Round2(headline=roles.situation.title[:120], situation=roles.situation.summary,
+                      complication=c.summary if c else "", resolution=roles.resolution, fact_ids_used=ids)
     parts = [c.summary for c in top[:3] if c.facts] + ["", "", ""]
     ids = [f.id for c in top[:3] for f in c.facts]
     return Round2(headline=top[0].title[:120], situation=parts[0], complication=parts[1], resolution=parts[2],
@@ -551,21 +625,29 @@ def generate(s: Settings, cands: list[Insight], llm: LLM, whys: list[Insight] | 
         c.score = round(score(c, s.ai.weights) * rec.get(c.id, 1.0), 4)
     ranked = sorted(cands, key=lambda c: c.score, reverse=True)
     top = pick_diverse([c for c in ranked if c.facts], s.ai.pick) or ranked[: s.ai.pick]
+    roles = story_roles(top, cands, whys)                     # v10: code fixes the story; the AI words it
     whys = [c for c in (whys or []) if c.id.split(":", 1)[1] in PAGE_DRIVER["page_briefing"]]
-    facts = [f for c in top for f in c.facts] + [f for c in whys for f in c.facts]
+    comp = roles.complication
+    whys_c = [comp] if comp and comp.type == "driver" else []
+    facts = ([f for c in top for f in c.facts] + [f for c in whys for f in c.facts]
+             + (comp.facts if comp else []))
 
     # ---- round 2: write, check, retry once, else template
     attempts, feedback = [], ""
     for i in range(s.ai.max_retries + 1):
         t2 = time.time()
         try:
-            draft = _unquote(llm.json(round2_prompt(top, company, feedback, whys), Round2))
+            draft = _unquote(llm.json(round2_prompt(top, company, feedback, whys, roles), Round2))
             timings[f"round2_attempt{i + 1}_s"] = round(time.time() - t2, 1)
         except Exception as e:                      # bad / cut-off answer = a failed attempt, not a crash
             attempts.append({"attempt": i + 1, "headline": "", "brief": "", "passed": False,
                              "unmatched": [f"invalid answer: {str(e)[:80]}"], "model": llm.name, "flags": []})
             feedback = "your previous answer was not valid JSON. Reply with the JSON object only."
             continue
+        storied = bool(draft.situation.strip())
+        if storied:                                   # v10: the resolution is code's; each line keeps to its insight
+            draft.resolution = roles.resolution
+            draft.brief = " ".join(x.strip() for x in (draft.situation, draft.complication, draft.resolution) if x.strip())
         chk = check_numbers(f"{draft.headline} {draft.brief}", facts)
         if chk.passed:                                      # the same wording guards as every other AI item
             for part in (draft.headline, draft.situation, draft.complication, draft.resolution):
@@ -573,15 +655,23 @@ def generate(s: Settings, cands: list[Insight], llm: LLM, whys: list[Insight] | 
                 if not g_ok:
                     chk = Check(False, chk.numbers_found, [g_why])
                     break
+        if chk.passed and storied:
+            s_chk = check_numbers(f"{draft.headline} {draft.situation}", roles.situation.facts)
+            if not s_chk.passed:
+                chk = Check(False, chk.numbers_found, ["situation: use only the SITUATION insight's numbers: " + ", ".join(s_chk.unmatched)])
+            elif comp and draft.complication.strip():
+                c_chk = check_numbers(draft.complication, comp.facts + roles.situation.facts)
+                if not c_chk.passed:
+                    chk = Check(False, chk.numbers_found, ["complication: use only the COMPLICATION insight's numbers: " + ", ".join(c_chk.unmatched)])
         if chk.passed and draft.complication.strip():          # the 'why' line: cause only where arithmetic backs it
-            w_ok, w_why = _why_ok(draft.complication, whys, facts)
+            w_ok, w_why = _why_ok(draft.complication, whys_c if storied else whys, facts)
             if not w_ok:
                 chk = Check(False, chk.numbers_found, [f"why: {w_why}"])
         draft.headline = _sentence_case(draft.headline)
         if chk.passed and draft.situation.strip() and _repeats(draft.situation, draft.complication):
             chk = Check(False, chk.numbers_found, ["situation and why say the same thing: the situation states WHAT "
                                                     "happened, the why line explains it with the calculated parts"])
-        if chk.passed and draft.resolution.strip():          # no invented hedges / contracts in the resolution
+        if chk.passed and draft.resolution.strip() and not storied:   # no invented hedges in an AI resolution
             r_ok, r_why = _todo_ok(draft.resolution, facts)
             if r_ok:
                 r_ok, r_why = _page_ok(draft.resolution)
@@ -610,7 +700,7 @@ def generate(s: Settings, cands: list[Insight], llm: LLM, whys: list[Insight] | 
             return BriefResult(draft.headline, draft.brief, llm.name, top, cands, chk, attempts,
                                False, int((time.time() - t0) * 1000), timings, flags, _parts(draft))
         feedback = f"fix these: {', '.join(chk.unmatched)} (numbers must be in the facts)."
-    fb = template_brief(top, company)
+    fb = template_brief(top, company, roles)
     return BriefResult(fb.headline, fb.brief, llm.name, top, cands,
                        check_numbers(f"{fb.headline} {fb.brief}", facts), attempts, True,
                        int((time.time() - t0) * 1000), timings,
@@ -757,7 +847,9 @@ def _why_ok(text_: str, drivers: list[Insight], facts: list[Fact]) -> tuple[bool
 
 def template_narrative(items: list[Insight], news: list[dict] | None = None) -> Round3:
     """Fallback: computed summaries and the code-written 'why'; no options (never unchecked advice)."""
-    by = lambda *types: " ".join(c.summary for c in items if c.type in types and c.facts)[:600] or "No computed note for this page."
+    # one sentence: the top computed summary for the page (a 'what' must fit one dashboard line; the
+    # page's other insights are already on its charts)
+    by = lambda *types: next((c.summary for c in items if c.type in types and c.facts), "No computed note for this page.")
     what = {"page_briefing": by("market_position"), "page_peers": by("peer_gap", "valuation"),
             "page_risks": by("exposure"), "page_whatif": by("scenario_latest") if any(c.type == "scenario_latest" for c in items) else by("scenario"), "page_detail": by("trend", "change_point")}
     order = list(PAGES)
