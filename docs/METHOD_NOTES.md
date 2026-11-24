@@ -118,11 +118,9 @@ The daily GitHub run stores one brief per day, which builds the evaluation sampl
 - **Start here:** the AI names the one page to open first today and why (data-driven guidance instead of
   LEVA's tour, which hinted at task answers).
 - All of it passes the same number check; if it fails, captions and "start here" are left empty (the
-  dashboard shows its fixed subtitles) rather than unchecked text. Shown only with the AI switch On.
+  dashboard shows its fixed subtitles) rather than unchecked text.
 
 ### 6c. Evaluation design for the AI parts
-- Study switch "AI text On / Off" on every page (synced): Off hides the summary, page notes and options;
-  everything else is identical, so "dashboard" vs "dashboard + AI" is a clean comparison.
 - Option quality is rated separately from number accuracy: a sample of about 10 options rated 1-5 for
   usefulness and realism by 2-3 people with finance or aviation background (or the participants), because the
   number check proves accuracy, not quality.
@@ -191,8 +189,7 @@ Full design and setup: `docs/CHATBOT.md`. Code: `src/dashboard/chat.py`, page `c
   optional password protect the free AI quota (operational choice, no source needed).
 - **Evaluation:** every question is logged in `ai.chat` (outcome, number check, rewrite, tools, time).
   Report: share answered from data / general / refused, numeric error rate before and after the check,
-  and participant ratings in a short chat task after the main AI On/Off study (questions differ
-  between participants, so the chat is not part of the controlled comparison).
+  and results on a fixed set of scripted test questions (data, follow-up, off-topic, attacks).
 > "The chatbot retrieves data through fixed, read-only tools rather than generating SQL, as
 > LLM-generated queries are vulnerable to prompt-to-SQL injection (Pedro et al., 2025); retrieved news
 > is treated as untrusted to resist indirect prompt injection (Greshake et al., 2023); answers not

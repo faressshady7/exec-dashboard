@@ -21,7 +21,7 @@ flowchart LR
     E --> F[5 AI<br>brief · chart titles · captions<br>every number checked]
     E --> G[bi views]
     F --> G
-    G --> H[Power BI dashboard<br>5 pages, AI text On/Off]
+    G --> H[Power BI dashboard<br>5 pages]
     G --> I[Chatbot<br>Ask about this page<br>read-only tools, numbers checked]
     H -. button .-> I
 ```
@@ -84,7 +84,6 @@ Runs automatically every day on GitHub Actions (06:17 Cairo, backup run 08:47), 
   name the KPI and the calculated driver ('mostly' only if that driver explains at least half); peer comparisons
   must name their quarter; no double negatives or invented hedges. A failed line is rewritten once, then replaced
   by computed text. Each run logs what was rejected and why.
-- **Study switch:** in Power BI, "AI text Off" hides all AI text; everything else stays identical.
 
 ## Running it by hand (Windows)
 
