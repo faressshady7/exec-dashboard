@@ -132,4 +132,3 @@ Participants must agree in the consent form that their questions are logged.
   from the report may find nothing; it then says so or answers from general knowledge (labelled).
 - The number check proves a figure exists in the data, not that the sentence around it is right; the
   wording flags and a manual read of a sample of logged answers cover that.
-- Questions differ between participants, so the chat is evaluated separately from the AI On/Off test.
