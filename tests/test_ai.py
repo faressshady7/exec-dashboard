@@ -169,7 +169,7 @@ def test_certainty_wording_is_flagged_and_prompt_has_rule_6():
     terms = load_settings().ai.flag_terms
     assert check_wording("Higher fuel will cost United $379M.", terms) == ["certainty: will cost"]
     assert check_wording("Fuel is estimated to cost $379M based on past quarters.", terms) == []
-    assert "never say that something WILL happen" in SYSTEM and PROMPT_VERSION == "v9"
+    assert "never say that something WILL happen" in SYSTEM and PROMPT_VERSION == "v10"
 
 
 
@@ -233,8 +233,10 @@ def test_brief_is_a_three_step_story_and_parts_are_kept():
         return {"headline": "H", "situation": "Value is 11.0% now.", "complication": "That is a cost.",
                 "resolution": "Consider the trend at 11.0%.", "fact_ids_used": ["f1"]}
     res = generate(s, cands, MockLLM(reply))
-    assert res.brief == "Value is 11.0% now. That is a cost. Consider the trend at 11.0%."
-    assert res.parts == {"situation": "Value is 11.0% now.", "complication": "That is a cost.", "resolution": "Consider the trend at 11.0%."}
+    res_code = res.parts["resolution"]                     # v10: the resolution is written by code, not the AI
+    assert res_code != "Consider the trend at 11.0%." and "page" in res_code
+    assert res.brief == f"Value is 11.0% now. That is a cost. {res_code}"
+    assert res.parts["situation"] == "Value is 11.0% now." and res.parts["complication"] == "That is a cost."
 
 
 def test_captions_and_start_here_are_number_checked():
@@ -537,3 +539,40 @@ def test_template_what_is_one_summary_not_a_paragraph():
     from dashboard.ai import template_narrative
     r = template_narrative([a, b])
     assert r.page_peers.what == "First summary."
+
+
+# ---------------------------------------------------------------- v10 story roles fixed by code
+def _role_items():
+    f = lambda i, v, u="USD": Fact(i, i, v, u)
+    sit = Insight(id="peer:free_cash_flow", type="peer_gap", title="Free cash flow ranks 3 of 3", summary="UAL free cash flow is -$1.67B, the lowest of three.",
+                  facts=[f("peer.free_cash_flow.value", -1.67e9)], significance=0.9, impact=0.9, score=0.9)
+    good = Insight(id="peer:cash", type="peer_gap", title="Cash best of three", summary="UAL cash is $14.65B, the highest of three.",
+                   facts=[f("peer.cash.value", 14.65e9)], significance=0.8, impact=0.8, score=0.8)
+    risk = Insight(id="exp:fuel", type="exposure", title="Exposure to jet fuel", summary="A 10% rise in jet fuel is estimated to cost $417M a quarter.",
+                   facts=[f("exp.fuel", -417e6)], significance=0.7, impact=0.7, score=0.7)
+    why = Insight(id="driver:free_cash_flow", type="driver", title="Why free cash flow changed", summary="Free cash flow fell $2.1B, mostly because capital spending rose.",
+                  facts=[f("driver.free_cash_flow.capex", -2.1e9)], significance=0.8, impact=0.9)
+    return sit, good, risk, why
+
+
+def test_story_roles_use_the_situations_own_why():
+    from dashboard.ai import story_roles
+    sit, good, risk, why = _role_items()
+    r = story_roles([sit, good, risk], [sit, good, risk], [why])
+    assert r.situation is sit and r.complication is why and r.page == 5 and "free cash flow" in r.resolution
+
+
+def test_story_roles_fall_back_to_the_main_risk_not_good_news():
+    from dashboard.ai import story_roles
+    sit, good, risk, _ = _role_items()
+    r = story_roles([sit, good, risk], [sit, good, risk], [])
+    assert r.complication is risk and r.page == 3          # never "cash is the best of three" as a complication
+
+
+def test_template_brief_follows_the_code_roles():
+    from dashboard.ai import story_roles, template_brief
+    sit, good, risk, _ = _role_items()
+    r = story_roles([sit, good, risk], [sit, good, risk], [])
+    b = template_brief([sit, good, risk], "United", r)
+    assert b.situation == sit.summary and b.complication == risk.summary and b.resolution == r.resolution
+    assert "14.65" not in b.brief
