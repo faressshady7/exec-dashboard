@@ -734,7 +734,9 @@ def _why_ok(text_: str, drivers: list[Insight], facts: list[Fact]) -> tuple[bool
 
 def template_narrative(items: list[Insight], news: list[dict] | None = None) -> Round3:
     """Fallback: computed summaries and the code-written 'why'; no options (never unchecked advice)."""
-    by = lambda *types: " ".join(c.summary for c in items if c.type in types and c.facts)[:600] or "No computed note for this page."
+    # one sentence: the top computed summary for the page (a 'what' must fit one dashboard line; the
+    # page's other insights are already on its charts)
+    by = lambda *types: next((c.summary for c in items if c.type in types and c.facts), "No computed note for this page.")
     what = {"page_briefing": by("market_position"), "page_peers": by("peer_gap", "valuation"),
             "page_risks": by("exposure"), "page_whatif": by("scenario_latest") if any(c.type == "scenario_latest" for c in items) else by("scenario"), "page_detail": by("trend", "change_point")}
     order = list(PAGES)

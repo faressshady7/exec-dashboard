@@ -527,3 +527,13 @@ def test_news_context_is_checked_and_shown_after_the_headline():
     item = {"outlet": "CNBC", "date": "2026-10-21", "title": "CEO says fuel is a worry"}
     assert news_line(item, "context for the fuel cost rise.").endswith("— context for the fuel cost rise.")
     assert news_line(item) == "In the news: CNBC, 21 Oct: “CEO says fuel is a worry”"
+
+
+def test_template_what_is_one_summary_not_a_paragraph():
+    """Fallback 'what' uses only the top insight, so it fits the one-line headline on the dashboard."""
+    f = [Fact(id="f1", label="x", value=1.0, unit="USD")]
+    a = Insight(id="peer:a", type="peer_gap", title="t", summary="First summary.", significance=0.9, impact=0.9, facts=f)
+    b = Insight(id="peer:b", type="peer_gap", title="t", summary="Second summary.", significance=0.5, impact=0.5, facts=f)
+    from dashboard.ai import template_narrative
+    r = template_narrative([a, b])
+    assert r.page_peers.what == "First summary."
