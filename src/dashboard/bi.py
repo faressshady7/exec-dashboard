@@ -54,10 +54,11 @@ VIEWS: dict[str, str] = {
         SELECT m.*, v.scope,
                to_char(m.latest, 'FM999,990.00') AS latest_text,
                -- one notation everywhere: $4.63/gal, $115.22/bbl, 3.75% (same as the AI text)
-               CASE v.unit WHEN 'USD per gallon' THEN '$' || to_char(m.latest, 'FM999,990.00') || '/gal'
+               -- m.unit, not v.unit: CPI and real GDP are shown as YoY growth (percent), not as their raw index level
+               CASE m.unit WHEN 'USD per gallon' THEN '$' || to_char(m.latest, 'FM999,990.00') || '/gal'
                            WHEN 'USD per barrel' THEN '$' || to_char(m.latest, 'FM999,990.00') || '/bbl'
                            WHEN 'percent' THEN to_char(m.latest, 'FM999,990.00') || '%'
-                           ELSE to_char(m.latest, 'FM999,990.00') || ' ' || COALESCE(v.unit, '') END AS latest_display,
+                           ELSE to_char(m.latest, 'FM999,990.00') || ' ' || COALESCE(m.unit, '') END AS latest_display,
                to_char(m.chg_1y, 'SGFM9990.0') || CASE m.change_type WHEN 'points' THEN ' points' ELSE '%' END || ' in 1 year' AS chg_1y_text,
                to_char(m.chg_1m, 'SGFM9990.0') || CASE m.change_type WHEN 'points' THEN ' points' ELSE '%' END || ' in 1 month' AS chg_1m_text,
                CASE WHEN m.percentile_10y >= 90 THEN 'VERY HIGH FOR 10 YEARS' WHEN m.percentile_10y >= 75 THEN 'HIGH FOR 10 YEARS' WHEN m.percentile_10y <= 10 THEN 'VERY LOW FOR 10 YEARS' WHEN m.percentile_10y <= 25 THEN 'LOW FOR 10 YEARS' ELSE 'NORMAL RANGE' END AS position_label,
