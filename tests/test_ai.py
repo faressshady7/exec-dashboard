@@ -169,7 +169,7 @@ def test_certainty_wording_is_flagged_and_prompt_has_rule_6():
     terms = load_settings().ai.flag_terms
     assert check_wording("Higher fuel will cost United $379M.", terms) == ["certainty: will cost"]
     assert check_wording("Fuel is estimated to cost $379M based on past quarters.", terms) == []
-    assert "never say that something WILL happen" in SYSTEM and PROMPT_VERSION == "v10"
+    assert "never say that something WILL happen" in SYSTEM and PROMPT_VERSION == "v11"
 
 
 
@@ -622,3 +622,28 @@ def test_template_brief_follows_the_code_roles():
     b = template_brief([sit, good, risk], "United", r)
     assert b.situation == sit.summary and b.complication == risk.summary and b.resolution == r.resolution
     assert "14.65" not in b.brief
+
+
+def test_news_link_v11_connects_only_todays_number_on_the_same_topic():
+    """v11: a news context may link the article to today's market/exposure number on the SAME topic, with a
+    linking phrase; never a cause, never a number from elsewhere, never on a page without such numbers."""
+    from dashboard.ai import _context_ok, _allowed_topics, link_facts
+    terms = load_settings().ai.flag_terms
+    fuel = Insight(id="market:jet_fuel", type="market_position", title="Jet fuel: very high vs 10y", summary="", significance=0.9, impact=1.0,
+                   facts=[Fact("jet_fuel.chg_1y", "Jet fuel change over 1 year", 60.1, "%")])
+    exp = Insight(id="exposure:jet_fuel", type="exposure", title="", summary="", significance=0.9, impact=1.0,
+                  facts=[Fact("exposure.fuel.impact_10pct", "UAL change for +10% jet fuel", -450e6, "USD")])
+    rates = Insight(id="market:fed_funds", type="market_position", title="", summary="", significance=0.5, impact=0.6,
+                    facts=[Fact("fed_funds.latest", "Fed funds", 3.75, "%")])
+    items = [fuel, exp, rates]
+    link = link_facts(items, "page_risks", "fuel")
+    assert {f.id for f in link} == {"jet_fuel.chg_1y", "exposure.fuel.impact_10pct"}
+    assert "fuel" in _allowed_topics(items, "page_risks") and "finance" in _allowed_topics(items, "page_risks")
+    good = "in line with jet fuel up 60.1% in a year; a further 10% rise is estimated to cut $450M a quarter"
+    assert _context_ok(good, terms, link) == (True, "")
+    assert not _context_ok("jet fuel rose 60.1% because of the war", terms, link)[0]          # cause
+    assert not _context_ok("jet fuel up 60.1% in a year", terms, link)[0]                    # no linking phrase
+    assert not _context_ok("in line with jet fuel up 75.0% in a year", terms, link)[0]       # number not a fact
+    assert not _context_ok("in line with rates at 3.75%", terms, link)[0]                    # other topic's number
+    assert not _context_ok(good, terms, link_facts(items, "page_peers", "fuel"))[0]          # page without them
+    assert _context_ok("carriers report higher fuel bills", terms, [])[0]                    # v9 clause still fine
