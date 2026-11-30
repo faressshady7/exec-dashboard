@@ -56,7 +56,7 @@ def sample(eng, n: int = SAMPLE, seed: int = 42) -> pd.DataFrame:
 
 def score(path=OUT) -> pd.DataFrame:
     df = pd.read_csv(path)
-    df["relevant"] = df["relevant"].astype(str).str.strip().str.lower().str[:1]
+    df["relevant"] = df["relevant"].fillna("").astype(str).str.strip().str.lower().str[:1]   # blank = not rated yet
     done = df[df["relevant"].isin(["y", "n"])]
     if done.empty:
         raise SystemExit(f"No y/n answers found in {path} - fill the 'relevant' column first.")
