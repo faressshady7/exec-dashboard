@@ -295,6 +295,11 @@ def fetch_news(s: Settings, f: Fetcher, out_dir: Path, today: str, force=False) 
     jobs = [(c.ticker, c.search_terms) for c in s.in_scope]
     if s.news.industry_terms:
         jobs.append(("INDUSTRY", s.news.industry_terms))
+    # market news: one search per news topic of the market drivers (oil, interest rates, the economy...),
+    # so a headline does not need to name an airline. Stored as industry news (MARKET_<topic> files).
+    # (GDELT refuses very short words, so 1-3 letter terms are only used to tag headlines, not to search)
+    jobs += [(f"MARKET_{topic}", [t for t in terms if len(t) >= 4]) for topic, terms in s.market_news_terms.items()]
+    jobs = [(k, t) for k, t in jobs if t]
     results = []
     for key, terms in jobs:
         rel = f"news/gdelt/{key}/{today}.json"

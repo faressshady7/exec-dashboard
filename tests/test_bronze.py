@@ -94,7 +94,8 @@ def test_run_saves_raw_files_manifest_and_freshness(settings, tmp_path):
     session = FakeSession(all_routes(settings))
     results, report = run(settings, fast_fetcher(session), tmp_path, today=TODAY)
 
-    n_expected = len(settings.risk_factors) + 3 * len(settings.in_scope) + 1   # +1 industry news
+    n_expected = (len(settings.risk_factors) + 3 * len(settings.in_scope) + 1     # +1 industry news
+                  + len(settings.market_news_terms))                          # + one market news search per topic
     assert len(results) == n_expected and all(r.status == "OK" for r in results)
     # raw file is byte-for-byte what the server sent
     assert (tmp_path / "fred/VIXCLS/2026-10-19.csv").read_bytes() == fred_csv("VIXCLS")
@@ -155,7 +156,8 @@ def test_gdelt_parser_reads_newest_date_and_handles_empty():
 def test_news_saved_per_company_and_industry(settings, tmp_path):
     run(settings, fast_fetcher(FakeSession(all_routes(settings))), tmp_path, today=TODAY)
     saved = sorted(p.parent.name for p in (tmp_path / "news/gdelt").glob("*/2026-10-19.json"))
-    assert saved == sorted([c.ticker for c in settings.in_scope] + ["INDUSTRY"])
+    assert saved == sorted([c.ticker for c in settings.in_scope] + ["INDUSTRY"]
+                           + [f"MARKET_{t}" for t in settings.market_news_terms])     # one market search per topic
 
 
 def test_gdelt_rate_limit_text_is_retried(settings, tmp_path):

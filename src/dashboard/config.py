@@ -81,6 +81,10 @@ class RiskFactor(BaseModel):
     id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
     scope: Literal["general", "industry"] = "general"      # general = affects every company
     label: str
+    # market news for this driver: the news topic it belongs to, and the headline phrases that make an
+    # article about it (searched daily and used to tag the topic). Empty = no market news for this driver.
+    news_topic: str = ""
+    news_terms: list[str] = []
     category: Category
     source: Literal["fred"]
     series: str
@@ -152,6 +156,8 @@ class DerivedFactor(BaseModel):
     id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
     scope: Literal["general", "industry"] = "general"
     label: str
+    news_topic: str = ""
+    news_terms: list[str] = []
     formula: str
     unit: str
     evidence: str
@@ -284,6 +290,30 @@ class Settings(BaseModel):
 
     def factors_by_category(self, category: str) -> list[RiskFactor]:
         return [f for f in self.risk_factors if f.category == category]
+
+    @property
+    def driver_topics(self) -> dict[str, str]:
+        """Market driver id -> its news topic (from settings, so any new driver works without code changes)."""
+        return {f.id: f.news_topic for f in [*self.risk_factors, *self.derived_factors] if f.news_topic}
+
+    @property
+    def market_news_terms(self) -> dict[str, list[str]]:
+        """News topic -> the headline phrases of all its drivers (one market news search per topic)."""
+        out: dict[str, list[str]] = {}
+        for f in [*self.risk_factors, *self.derived_factors]:
+            if f.news_topic:
+                out.setdefault(f.news_topic, [])
+                out[f.news_topic] += [t for t in f.news_terms if t not in out[f.news_topic]]
+        return {k: v for k, v in out.items() if v}
+
+    @property
+    def news_topics(self) -> dict[str, list[str]]:
+        """The topic word lists of the news test, plus every driver's market news phrases under its topic."""
+        out = {k: list(v) for k, v in self.news_filter.topics.items()}
+        for topic, terms in self.market_news_terms.items():
+            out.setdefault(topic, [])
+            out[topic] += [t for t in terms if t not in out[topic]]
+        return out
 
 
 def load_settings(path: str | Path = DEFAULT_PATH) -> Settings:

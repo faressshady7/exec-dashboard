@@ -144,10 +144,15 @@ financial_metrics:
 #   Baker, Bloom & Davis (2016) QJE 131(4) 1593-1636 -> USEPUINDXD and the EMV trackers on FRED
 #   Caldara & Iacoviello (2022) AER 112(4) 1194-1225, doi 10.1257/aer.20191823 -> geopolitical risk index (planned)
 risk_factors:
+  # news_topic / news_terms: market news for each driver. Headlines with these phrases are searched daily
+  # (they need not name an airline) and can be linked to this driver's number on the same topic. Add them to
+  # any new driver and its news works the same way, with no code change.
   # --- Cost side -------------------------------------------------
   - id: jet_fuel
     scope: industry
     label: Jet fuel price (US Gulf Coast)
+    news_topic: fuel
+    news_terms: ["jet fuel", "oil price", "oil prices", "crude oil", "OPEC", "refinery", "oil supply"]
     category: cost
     source: fred
     series: DJFUELUSGULF   # verified: USD/gallon, daily
@@ -157,6 +162,8 @@ risk_factors:
   - id: brent
     scope: industry
     label: Brent crude oil
+    news_topic: fuel
+    news_terms: ["Brent", "oil price", "oil prices", "crude"]
     category: cost
     source: fred
     series: DCOILBRENTEU   # verified: USD/barrel, daily
@@ -166,6 +173,8 @@ risk_factors:
   - id: oil_volatility
     scope: industry
     label: Oil volatility (OVX)
+    news_topic: fuel
+    news_terms: ["oil market", "oil prices"]
     category: market
     source: fred
     series: OVXCLS         # verified: index, daily, from 2007-05
@@ -202,6 +211,8 @@ risk_factors:
   - id: yield_10y
     scope: general
     label: 10-year Treasury yield
+    news_topic: finance
+    news_terms: ["Treasury yields", "bond yields", "10-year yield"]
     category: rates
     source: fred
     series: DGS10
@@ -211,6 +222,8 @@ risk_factors:
   - id: yield_1y
     scope: general
     label: 1-year Treasury yield
+    news_topic: finance
+    news_terms: ["Treasury yields"]
     category: rates
     source: fred
     series: DGS1           # verified: percent, daily
@@ -220,6 +233,8 @@ risk_factors:
   - id: fed_funds
     scope: general
     label: Federal funds rate
+    news_topic: finance
+    news_terms: ["Federal Reserve", "interest rates", "rate cut", "rate hike", "rate cuts", "rate hikes", "Fed"]
     category: rates
     source: fred
     series: FEDFUNDS
@@ -240,6 +255,8 @@ risk_factors:
   - id: policy_uncertainty
     scope: general
     label: Economic policy uncertainty
+    news_topic: uncertainty
+    news_terms: ["tariff", "tariffs", "trade war", "sanctions", "geopolitical", "war", "government shutdown", "conflict"]
     category: uncertainty
     source: fred
     series: USEPUINDXD     # Baker, Bloom & Davis (2016), built from newspaper coverage; verified on first download
@@ -260,6 +277,8 @@ risk_factors:
   - id: consumer_sentiment
     scope: general
     label: Consumer sentiment
+    news_topic: demand
+    news_terms: ["consumer confidence", "consumer sentiment", "consumer spending"]
     category: demand
     source: fred
     series: UMCSENT        # verified: index, monthly
@@ -269,6 +288,8 @@ risk_factors:
   - id: real_gdp
     scope: general
     label: Real GDP
+    news_topic: demand
+    news_terms: ["recession", "GDP", "economic growth", "economy"]
     category: demand
     source: fred
     series: GDPC1
@@ -281,6 +302,8 @@ derived_factors:
   - id: term_spread
     scope: general
     label: Interest-rate risk (10y minus 1y)
+    news_topic: finance
+    news_terms: ["yield curve"]
     formula: yield_10y - yield_1y
     unit: percentage points
     evidence: "H22 (maturity risk)"

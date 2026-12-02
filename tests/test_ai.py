@@ -647,3 +647,22 @@ def test_news_link_v11_connects_only_todays_number_on_the_same_topic():
     assert not _context_ok("in line with rates at 3.75%", terms, link)[0]                    # other topic's number
     assert not _context_ok(good, terms, link_facts(items, "page_peers", "fuel"))[0]          # page without them
     assert _context_ok("carriers report higher fuel bills", terms, [])[0]                    # v9 clause still fine
+
+
+def test_news_link_works_for_any_driver_given_a_news_topic_in_settings():
+    """v12: the link is not limited to fuel and rates: every driver's news_topic comes from settings.yaml, so e.g.
+    a war headline can sit next to today's policy-uncertainty number, and a driver without one is never linked."""
+    from dashboard.ai import LINK_TOPIC, _context_ok, _allowed_topics, link_facts
+    s = load_settings()
+    LINK_TOPIC.update(s.driver_topics)
+    epu = Insight(id="market:policy_uncertainty", type="market_position", title="", summary="", significance=0.9,
+                  impact=1.0, facts=[Fact("policy_uncertainty.chg_1m", "Policy uncertainty change over 1 month", 118.0, "%")])
+    fx = Insight(id="market:usd_index", type="market_position", title="", summary="", significance=0.5, impact=0.5,
+                 facts=[Fact("usd_index.latest", "US dollar index", 120.0, "index")])
+    items = [epu, fx]
+    assert "uncertainty" in _allowed_topics(items, "page_risks")
+    link = link_facts(items, "page_risks", "uncertainty")
+    assert [f.id for f in link] == ["policy_uncertainty.chg_1m"]
+    assert _context_ok("in line with policy uncertainty up 118.0% in a month", s.ai.flag_terms, link)[0]
+    assert not _context_ok("uncertainty rose 118.0% because of the war", s.ai.flag_terms, link)[0]
+    assert link_facts(items, "page_risks", "fx") == []          # no news_topic in settings -> never linked

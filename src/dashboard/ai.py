@@ -616,6 +616,7 @@ def pick_diverse(ranked: list[Insight], k: int, max_per_type: int = 2) -> list[I
 
 def generate(s: Settings, cands: list[Insight], llm: LLM, whys: list[Insight] | None = None) -> BriefResult:
     t0 = time.time()
+    LINK_TOPIC.update(s.driver_topics)          # v12: each driver's news topic comes from settings (news_topic)
     company = s.company(s.focal_company).name
     # ---- round 1: relevance -> LEVA score -> top k
     t1 = time.time()
@@ -824,7 +825,8 @@ def _allowed_topics(items: list[Insight], page: str) -> set:
     return out
 
 
-# v11: which news topic each market driver belongs to (a fuel headline may only be linked to fuel numbers)
+# v11: which news topic each market driver belongs to (a fuel headline may only be linked to fuel numbers).
+# v12: these are only defaults; generate() adds every driver's news_topic from settings.yaml
 LINK_TOPIC = {"jet_fuel": "fuel", "brent": "fuel", "oil_volatility": "fuel", "fed_funds": "finance",
               "yield_1y": "finance", "yield_10y": "finance", "term_spread": "finance", "consumer_sentiment": "demand",
               "real_gdp": "demand"}
@@ -835,8 +837,8 @@ LINK_PAGES = ("page_briefing", "page_risks", "page_whatif")     # pages that sho
 
 
 def _link_topic(c: Insight) -> str:
-    if c.type == "exposure":
-        return LINK_EXPOSURE.get(c.id, "")
+    if c.type == "exposure":                 # v12: any driver with an exposure estimate, not only fuel and rates
+        return LINK_EXPOSURE.get(c.id) or LINK_TOPIC.get(c.id.split(":", 1)[-1], "")
     if c.type == "market_position":
         return LINK_TOPIC.get(c.id.split(":", 1)[-1], "")
     return ""

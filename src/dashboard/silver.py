@@ -761,8 +761,11 @@ def news_tier(domain: str, f) -> int:
 def headline_relevant(title: str, terms: list[str]) -> bool:
     t = (title or "").lower()
     for term in terms:
-        if term.isupper() and len(term) <= 5:                       # ticker: whole word, case-sensitive
-            if re.search(rf"\b{re.escape(term)}\b", title or ""):
+        if term[:1].isupper() and len(term) <= 5:                  # ticker / short name (UAL, GDP, Fed): whole word,
+            if re.search(rf"\b{re.escape(term)}\b", title or ""):  # case-sensitive
+                return True
+        elif len(term) <= 4:                                       # short word ('war'): whole word, not 'award'
+            if re.search(rf"\b{re.escape(term.lower())}\b", t):
                 return True
         elif term.lower() in t:
             return True
@@ -784,9 +787,12 @@ def classify_news(df: pd.DataFrame, s: Settings) -> pd.DataFrame:
     df["tier"] = df["domain"].map(lambda d: news_tier(d, f))
     df["blocked"] = df["domain"].map(lambda d: _domain_in(d, f.blocklist))
     summ = df["summary"] if "summary" in df else pd.Series([None] * len(df), index=df.index)
-    # relevant = a company/industry term in the headline, or (Finnhub) in its summary
-    df["relevant"] = [headline_relevant(t, f.headline_terms.get(k, [])) or
-                      (isinstance(sm, str) and headline_relevant(sm, f.headline_terms.get(k, [])))
+    # relevant = a company/industry term in the headline, or (Finnhub) in its summary. Industry news may also
+    # be market news: a headline about a market driver (oil, interest rates, the economy) need not name an airline.
+    market = [t for terms in s.market_news_terms.values() for t in terms]
+    terms_for = lambda k: f.headline_terms.get(k, []) + (market if k == "INDUSTRY" else [])
+    df["relevant"] = [headline_relevant(t, terms_for(k)) or
+                      (isinstance(sm, str) and headline_relevant(sm, terms_for(k)))
                       for t, k, sm in zip(df["title"], df["company_key"], summ)]
     df["duplicate"] = False
     cand = df[df["relevant"] & ~df["blocked"]].sort_values(["tier", "seen_at"])
@@ -794,7 +800,7 @@ def classify_news(df: pd.DataFrame, s: Settings) -> pd.DataFrame:
     df.loc[dup_idx, "duplicate"] = True
     df.loc[near_duplicates(df.drop(index=dup_idx), f.near_duplicate), "duplicate"] = True   # same story, other wording
     df["kept"] = df["relevant"] & ~df["blocked"] & ~df["duplicate"]
-    df["topic"] = df["title"].map(lambda x: news_topic(x, f.topics))
+    df["topic"] = df["title"].map(lambda x: news_topic(x, s.news_topics))
     # the news test: kept (relevant, not blocked, not a repeat) + credible source + a topic the dashboard has
     df["usable"] = df["kept"] & (df["tier"] <= f.ai_max_tier) & (df["topic"] != "other")
     return df
@@ -971,10 +977,10 @@ def run(s: Settings, eng: Engine, bronze: Path) -> dict:
 
     # ---- News
     frames = []
-    for key in [c.ticker for c in s.in_scope] + ["INDUSTRY"]:
+    for key in [c.ticker for c in s.in_scope] + ["INDUSTRY"] + [f"MARKET_{t}" for t in s.market_news_terms]:
         f = latest_file(bronze / "news" / "gdelt" / key, "*.json")
-        if f:
-            frames.append(parse_news(f.read_bytes(), key))
+        if f:   # market news is stored as industry news (it concerns every company)
+            frames.append(parse_news(f.read_bytes(), "INDUSTRY" if key.startswith("MARKET_") else key))
     for c in s.in_scope:                                     # Finnhub: same table, provider = finnhub
         f = latest_file(bronze / "news" / "finnhub" / c.ticker, "*.json")
         if f:

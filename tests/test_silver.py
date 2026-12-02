@@ -250,6 +250,30 @@ def test_news_test_topics_near_duplicates_and_usable():
     assert out.loc["e", "kept"] and not out.loc["e", "usable"]              # tier 3: shown, never used by AI
 
 
+def test_market_news_is_kept_without_an_airline_name_and_tagged_with_its_driver_topic():
+    """Market news (oil, interest rates, war, the economy) need not name an airline; its topic comes from the
+    driver's news_terms in settings, so any driver given news_terms works the same way."""
+    import pandas as pd
+    from dashboard.silver import classify_news
+    s = load_settings()
+    ts = pd.Timestamp("2026-11-12", tz="UTC")
+    df = pd.DataFrame([
+        {"company_key": "INDUSTRY", "url": "m1", "title": "Oil prices jump after attacks on Red Sea shipping", "domain": "reuters.com", "seen_at": ts},
+        {"company_key": "INDUSTRY", "url": "m2", "title": "Federal Reserve holds interest rates steady", "domain": "cnbc.com", "seen_at": ts},
+        {"company_key": "INDUSTRY", "url": "m3", "title": "Markets slide as trade war fears grow", "domain": "wsj.com", "seen_at": ts},
+        {"company_key": "INDUSTRY", "url": "m4", "title": "Singer wins award for new album", "domain": "cnn.com", "seen_at": ts},
+        {"company_key": "INDUSTRY", "url": "m5", "title": "Consumers fed up with streaming prices", "domain": "cnn.com", "seen_at": ts},
+        {"company_key": "UAL", "url": "m6", "title": "Oil prices fall on supply hopes", "domain": "reuters.com", "seen_at": ts},
+    ])
+    out = classify_news(df, s).set_index("url")
+    assert out.loc["m1", "usable"] and out.loc["m1", "topic"] == "fuel"
+    assert out.loc["m2", "usable"] and out.loc["m2", "topic"] == "finance"
+    assert out.loc["m3", "usable"] and out.loc["m3", "topic"] == "uncertainty"   # 'war' -> policy uncertainty
+    assert not out.loc["m4", "relevant"]                                         # 'award' is not 'war'
+    assert not out.loc["m5", "relevant"]                                         # 'fed up' is not the Fed
+    assert not out.loc["m6", "relevant"]          # company searches still need the company named
+
+
 def test_news_audit_scores_precision_per_tier(tmp_path):
     import pandas as pd
     from dashboard.news_audit import score
