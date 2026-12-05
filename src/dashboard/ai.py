@@ -301,10 +301,6 @@ class GeminiLLM(LLM):
                         self.check_time()
                         time.sleep(float(wait.group(1)) + 1)      # per-minute limit: wait once, then retry
                         continue
-                    if attempt == 0 and i + 1 == len(todo) and any(k in msg for k in ("503", "UNAVAILABLE")):
-                        self.check_time()                       # last (or only) model briefly busy: one retry
-                        time.sleep(self.cfg.busy_retry_s)       # (5 Dec 2026: one model for every call, no backup)
-                        continue
                     if i + 1 < len(todo) and any(k.lower() in msg.lower() for k in busy):
                         if model != chain[-1]:
                             skip.add(model)                     # down or out of quota: not tried again this run

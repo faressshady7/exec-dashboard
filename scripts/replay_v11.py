@@ -12,7 +12,8 @@ AI step exactly as the pipeline does (`_brief_one` in dashboard.ai): the brief (
     'why' is the Q3 2026 split the v9 days also used (all airlines filed Q3 before 3 Nov; the quarter is
     written to the output). Valuation and scenario numbers use current prices: the checks still compare each
     sentence with exactly the facts it was given, but these are not the prices of that day.
-  - the model is the one in config/settings.yaml (final evaluation: gemini-3.5-flash-lite for every call).
+  - the models are the system's own chain from config/settings.yaml (3.8 Flash -> 3.5 Flash -> 3.5 Flash-Lite:
+    the best model first, a lower one when it is busy or out of quota), as in the live run.
 
 Read only: the database session is READ ONLY and nothing is stored in ai.brief, so the dashboard and the
 evaluation data are untouched. Results: thesis/documents/results_replay_<date>_<version>_<tag>/.
@@ -38,8 +39,7 @@ from dashboard.config import load_settings                                     #
 from dashboard.insights import Fact, Insight, narrative_facts, outlet_name     # noqa: E402
 
 CODE_TAG = "final"       # which code this replay measures; each tag gets its own results folder
-CALL_TIMEOUT_S = 60      # a hanging model call is dropped after this
-BRIEF_BUDGET_S = 300     # per day and airline (brief + story layer); then code text is used, as in the live run
+BRIEF_BUDGET_S = 300     # per day and airline (the live run has 900 s for three airlines); then code text is used
 MODEL_ERROR = ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "timed out", "timeout", "DEADLINE", "time budget")
 
 
@@ -130,8 +130,7 @@ def replay_one(base, row, eng) -> tuple[dict, list[dict]]:
     cands = [insight_from(d) for d in cands_raw]
     relevance = {c.id: float(c.relevance or 0.0) for c in cands}
     as_of = pd.Timestamp(row["created_at"]).date()
-    cfg = base.ai.model_copy(update={"request_timeout_s": CALL_TIMEOUT_S})
-    inner = ai.make_llm(cfg)
+    inner = ai.make_llm(base.ai)                      # the live settings: model chain and timeouts unchanged
     inner.deadline = time.time() + BRIEF_BUDGET_S
     llm = StoredRound1(inner, relevance)
     stamp = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")

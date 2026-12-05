@@ -143,7 +143,6 @@ class AISettings(BaseModel):
     # computed template, so the daily run always finishes inside the 30-minute GitHub job limit.
     request_timeout_s: int = Field(default=120, ge=10, le=600)
     time_budget_s: int = Field(default=900, ge=60, le=3600)
-    busy_retry_s: float = Field(default=10, ge=0, le=60)   # wait before the one retry of a busy (503) last model
     flag_terms: dict[str, list[str]] = {}      # wording check: category -> risky words/phrases
 
     @model_validator(mode="after")
