@@ -472,6 +472,7 @@ def round3_prompt(items: list[Insight], company: str, feedback: str = "", news: 
 NUM = re.compile(r"(?<![\w.])([-+−]?)\$?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*(%|pp|bp|x|B|M|bn|billion|million|/gal|/bbl)?(?![\w])",
                  re.IGNORECASE)
 YEAR_OR_QUARTER = re.compile(r"\b(?:Q[1-4]\s+)?(19|20)\d{2}\b")
+PAGE_REF = re.compile(r"\bpages?\s+[1-5](?:\s*(?:,|and|or|to|-)\s*[1-5])*\b", re.IGNORECASE)
 ALLOWED_CONSTANTS = {1.0, 2.0, 3.0, 10.0, 100.0}     # "10% rise", "100bp", "1 point", rank "1 of 3"
 
 
@@ -493,6 +494,8 @@ def _candidates_for(f: Fact) -> list[float]:
 def check_numbers(brief: str, facts: list[Fact]) -> Check:
     stripped = YEAR_OR_QUARTER.sub(" ", brief)
     stripped = re.sub(r"\b\d+[- ]months?\b", " ", stripped, flags=re.IGNORECASE)   # a period name ('last 12 months'), not a figure
+    stripped = PAGE_REF.sub(" ", stripped)    # 'page 5' names a dashboard page, not a figure (5 Dec 2026: v10's code
+                                              # resolution 'See page 5 ...' failed its own check, so the brief fell back)
     allowed = [x for f in facts for x in _candidates_for(f)]
     unmatched, found = [], 0
     for m in NUM.finditer(stripped):

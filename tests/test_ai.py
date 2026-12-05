@@ -38,6 +38,12 @@ def test_checker_catches_invented_numbers(brief, bad):
     assert not c.passed and bad in c.unmatched
 
 
+def test_page_numbers_are_not_figures():
+    """v10's code resolution points to a page ('See page 5 ...'); the 5 is not a number the AI invented."""
+    assert check_numbers("See page 5 for how free cash flow moved, then pages 3 and 4.", FACTS).passed
+    assert not check_numbers("Free cash flow fell 7 pp on page 2.", FACTS).passed      # a real figure is still checked
+
+
 def test_formatting():
     assert fmt(-378_900_000, "USD") == "-$379M"
     assert fmt(1_096_000_000, "USD") == "$1.10B" and fmt(30.83, "%") == "30.8%" and fmt(3.17, "x") == "3.2x"
