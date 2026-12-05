@@ -12,7 +12,7 @@ import pytest
 
 from dashboard.config import FinancialMetric, load_settings
 from dashboard.silver import (build_sec_facts, extract_candidates, parse_filings, parse_fred,
-                              parse_news, to_periods)
+                              parse_news, to_periods, combine_news)
 
 
 def fact(start, end, val, filed, fy=2025, fp="Q1", form="10-Q", accn="0001"):
@@ -136,6 +136,20 @@ def test_news_dedupes_by_url():
     raw = json.dumps({"articles": [a, a]}).encode()
     df = parse_news(raw, "UAL")
     assert len(df) == 1 and str(df.iloc[0]["seen_at"]).startswith("2026-10-18 12:15")
+
+
+def test_combined_news_has_one_row_per_company_and_url():
+    """3 Dec 2026: the same article came from the industry feed and a market feed (both stored as INDUSTRY),
+    and the upsert failed with 'ON CONFLICT DO UPDATE command cannot affect row a second time'."""
+    a = {"url": "https://x/oil", "title": "Oil jumps", "seendate": "20261202T080000Z", "domain": "x"}
+    industry = parse_news(json.dumps({"articles": [a]}).encode(), "INDUSTRY")
+    market = parse_news(json.dumps({"articles": [a]}).encode(), "INDUSTRY")
+    gdelt_ual = parse_news(json.dumps({"articles": [{**a, "url": "https://x/ual"}]}).encode(), "UAL")
+    finnhub_ual = gdelt_ual.assign(provider="finnhub", summary="United adds routes.")
+    df = combine_news([industry, market, gdelt_ual, finnhub_ual, pd.DataFrame()])
+    assert not df.duplicated(["company_key", "url"]).any() and len(df) == 2
+    assert df.set_index("company_key").loc["UAL", "summary"] == "United adds routes."   # the summary is kept
+    assert combine_news([]).empty
 
 
 # ---------------------------------------------------------------- database (opt-in)

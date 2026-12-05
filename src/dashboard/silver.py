@@ -595,6 +595,22 @@ def parse_news(raw: bytes, key: str) -> pd.DataFrame:
     return pd.DataFrame(rows).drop_duplicates(["company_key", "url"]) if rows else pd.DataFrame()
 
 
+def combine_news(frames: list[pd.DataFrame]) -> pd.DataFrame:
+    """All news feeds in one table, one row per (company_key, url).
+
+    Market news is stored as INDUSTRY, so one article can arrive from the industry feed and a market feed
+    (or two market feeds), and GDELT and Finnhub can both return it. Postgres refuses an upsert that touches
+    the same key twice in one command (the 3 Dec 2026 run failed on this), so duplicates go here. A row with
+    a summary (Finnhub) is kept over one without; otherwise the first feed wins."""
+    frames = [x for x in frames if not x.empty]
+    if not frames:
+        return pd.DataFrame()
+    news = pd.concat(frames, ignore_index=True)
+    has_summary = news["summary"].notna() if "summary" in news else pd.Series(False, index=news.index)
+    order = has_summary.map({True: 0, False: 1}).sort_values(kind="stable").index
+    return news.loc[order].drop_duplicates(["company_key", "url"], keep="first").sort_index().reset_index(drop=True)
+
+
 def clean_summary(summary: str, n) -> Optional[str]:
     """A real summary, or None: too short, or a boilerplate line such as 'For questions about this
     article... email help@...' (seen in Finnhub's Yahoo/Trefis items, Oct 2026)."""
@@ -985,7 +1001,7 @@ def run(s: Settings, eng: Engine, bronze: Path) -> dict:
         f = latest_file(bronze / "news" / "finnhub" / c.ticker, "*.json")
         if f:
             frames.append(parse_finnhub_news(f.read_bytes(), c.ticker, s.news))
-    news = pd.concat([x for x in frames if not x.empty], ignore_index=True) if frames else pd.DataFrame()
+    news = combine_news(frames)
     report["news_article"] = upsert(eng, "silver.news_article", news, ["company_key", "url"])
     report["filing_passage"] = load_filing_text(eng, s, bronze)
     report["news_funnel"] = refilter_news(eng, s)
