@@ -35,6 +35,7 @@ from dashboard.config import load_settings                        # noqa: E402
 from dashboard.insights import Fact, Insight, driver_insights     # noqa: E402
 
 BACKUP = "gemini-3.5-flash-lite"
+CODE_TAG = "pagefix"     # which code this replay measures; each tag gets its own results folder
 CALL_TIMEOUT_S = 30     # a hanging model call is dropped after this and the backup model is tried
 BRIEF_BUDGET_S = 180    # per brief; a model that is down cannot stall the replay (5 Dec 2026: 3.5 Flash hung)
 
@@ -143,7 +144,7 @@ def main() -> None:
     ap.add_argument("--limit", type=int, help="replay at most N briefs this time (resumable)")
     ap.add_argument("--out", help="output folder (default: documents/results_replay_<today>)")
     args = ap.parse_args()
-    out = pathlib.Path(args.out) if args.out else ROOT.parent / "documents" / f"results_replay_{dt.date.today():%Y%m%d}"
+    out = pathlib.Path(args.out) if args.out else ROOT.parent / "documents" / f"results_replay_{dt.date.today():%Y%m%d}_{ai.PROMPT_VERSION}_{CODE_TAG}"
     out.mkdir(parents=True, exist_ok=True)
     bpath, apath = out / "replay_brief.csv", out / "replay_attempt.csv"
     done = set(pd.read_csv(bpath)["brief_id"]) if bpath.exists() else set()
