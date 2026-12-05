@@ -35,6 +35,8 @@ from dashboard.config import load_settings                        # noqa: E402
 from dashboard.insights import Fact, Insight, driver_insights     # noqa: E402
 
 BACKUP = "gemini-3.5-flash-lite"
+CALL_TIMEOUT_S = 30     # a hanging model call is dropped after this and the backup model is tried
+BRIEF_BUDGET_S = 180    # per brief; a model that is down cannot stall the replay (5 Dec 2026: 3.5 Flash hung)
 
 
 def insight_from(d: dict) -> Insight:
@@ -52,11 +54,13 @@ class StoredRound1(ai.LLM):
 
     def __init__(self, inner: ai.LLM, relevance: dict[str, float]):
         self.inner, self.relevance, self.name = inner, relevance, inner.name
+        self.deadline = inner.deadline
 
     def json(self, prompt, schema):
         if schema is ai.Round1:
             return ai.Round1(ranking=[ai.Ranked(id=k, relevance=min(max(v, 0.0), 1.0), why="stored (v9 run)")
                                       for k, v in self.relevance.items()])
+        self.check_time()
         out = self.inner.json(prompt, schema)
         self.name = self.inner.name
         return out
@@ -85,9 +89,11 @@ def replay_one(base, row, drivers: pd.DataFrame) -> tuple[dict, list[dict]]:
     cands = [insight_from(d) for d in cands_raw]
     relevance = {c.id: float(c.relevance or 0.0) for c in cands}
     whys = driver_insights(drivers, row["company"])
-    cfg = base.ai.model_copy(update={"model": row["model"], "middle_model": None,
+    cfg = base.ai.model_copy(update={"model": row["model"], "middle_model": None, "request_timeout_s": CALL_TIMEOUT_S,
                                      "fallback_model": BACKUP if row["model"] != BACKUP else None})
-    llm = StoredRound1(ai.make_llm(cfg), relevance)
+    inner = ai.make_llm(cfg)
+    inner.deadline = time.time() + BRIEF_BUDGET_S       # like the daily run's time budget: then code text is used
+    llm = StoredRound1(inner, relevance)
     t0 = time.time()
     try:
         r = ai.generate(s, cands, llm, whys)
