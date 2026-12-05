@@ -577,6 +577,27 @@ def test_model_chain_skips_a_down_model_for_the_rest_of_the_run():
     assert calls == ["main", "middle", "lite", "lite"]          # down models are not retried in the same run
 
 
+def test_a_single_busy_model_is_retried_once():
+    """One model for every call (5 Dec 2026): a 503 gets one retry instead of an instant template."""
+    from dashboard.ai import GeminiLLM
+    from dashboard.config import AISettings
+    llm = GeminiLLM.__new__(GeminiLLM)
+    llm.cfg = AISettings(model="lite", middle_model=None, fallback_model=None, busy_retry_s=0)
+    llm.check_time = lambda: None
+    calls = []
+
+    def fake_call(model, prompt, schema):
+        calls.append(model)
+        if len(calls) == 1:
+            raise RuntimeError("503 UNAVAILABLE")
+        return "ok"
+    llm._call = fake_call
+    assert llm.json("p", object) == "ok" and calls == ["lite", "lite"]
+    llm._call = lambda m, p, s: (_ for _ in ()).throw(RuntimeError("503 UNAVAILABLE"))
+    with pytest.raises(RuntimeError):                            # still down after the retry: the caller falls back
+        llm.json("p", object)
+
+
 def test_meta_talk_is_rejected():
     from dashboard.ai import _item_ok
     from dashboard.insights import Fact

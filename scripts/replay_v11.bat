@@ -1,6 +1,6 @@
 @echo off
-REM Replays the 75 evaluated v9 briefs with today's prompt and checks (read only, about 60-90 minutes).
-REM Resumable: run it again to continue where it stopped. Output: documents\results_replay_<date>_<version>_<tag>\
+REM Final evaluation: replays the 75 v9 days with the final system (brief, pages, options, news). Read only.
+REM Resumable: run it again after the model quota resets to finish. Output: documents\results_replay_<date>_<version>_final\
 cd /d "%~dp0.."
 set PYTHONPATH=%~dp0..\src
 if not exist logs mkdir logs

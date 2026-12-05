@@ -338,9 +338,12 @@ scenarios:
 # AI layer (Step 6-7). The LLM never calculates: it picks and explains numbers computed in Step 5.
 ai:
   provider: gemini                 # gemini | ollama
-  model: gemini-3.8-flash          # free tier
-  middle_model: gemini-3.5-flash   # tried when the main model is overloaded or out of quota (skipped if not found)
-  fallback_model: gemini-3.5-flash-lite   # used if the main model is rate-limited
+  # Final evaluation (5 Dec 2026): ONE model for every AI call, so the results are not a mix of models.
+  # Flash-Lite wrote most v9 briefs (fair comparison) and has the largest free quota. Before: 3.8 Flash ->
+  # 3.5 Flash -> 3.5 Flash-Lite. If the model is down, the text falls back to code and that is logged.
+  model: gemini-3.5-flash-lite     # free tier
+  middle_model: null
+  fallback_model: null
   ollama_model: llama3.1:8b        # only if provider: ollama (local, offline)
   temperature: 0.2                 # low = consistent wording between runs
   max_output_tokens: 8192         # includes the model's 'thinking' tokens; v4 round 3 is longer (captions, start here)
