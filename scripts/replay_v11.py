@@ -1,6 +1,7 @@
-"""Final evaluation: replay the 75 evaluated v9 days with the final, frozen system (thesis Section 6.8).
+"""Final evaluation: replay every daily run from 3 Nov 2026 until today with the final, frozen system (Section 6.8).
 
-Same days, same inputs, final code. For each of the 75 v9 briefs (3-23 Nov 2026) this runs the whole daily
+Same days, same inputs, final code. For each stored brief since 3 Nov 2026 (the 75 v9 briefs of 3-23 Nov are the
+before/after set; later days were written by v10/v11) this runs the whole daily
 AI step exactly as the pipeline does (`_brief_one` in dashboard.ai): the brief (round 2) AND the story layer
 (round 3: page notes, page-1 chapters, chart titles and captions, options and the news links of v11).
   - candidate insights and their numbers: ai.brief.candidates, i.e. exactly what that day's run computed;
@@ -38,6 +39,7 @@ from dashboard import ai                                                       #
 from dashboard.config import load_settings                                     # noqa: E402
 from dashboard.insights import Fact, Insight, narrative_facts, outlet_name     # noqa: E402
 
+START = "2026-11-03"     # every daily run from the first evaluated day (v9) until today
 CODE_TAG = "final"       # which code this replay measures; each tag gets its own results folder
 BRIEF_BUDGET_S = 300     # per day and airline (the live run has 900 s for three airlines); then code text is used
 MODEL_ERROR = ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "timed out", "timeout", "DEADLINE", "time budget")
@@ -64,7 +66,7 @@ class StoredRound1(ai.LLM):
 
     def json(self, prompt, schema):
         if schema is ai.Round1:
-            return ai.Round1(ranking=[ai.Ranked(id=k, relevance=min(max(v, 0.0), 1.0), why="stored (v9 run)")
+            return ai.Round1(ranking=[ai.Ranked(id=k, relevance=min(max(v, 0.0), 1.0), why="stored (that day's run)")
                                       for k, v in self.relevance.items()])
         try:
             self.check_time()
@@ -114,9 +116,9 @@ def news_as_of(eng, focal: str, as_of: dt.date, days: int = 30, limit: int = 8) 
 def load(eng) -> pd.DataFrame:
     with eng.connect() as con:
         return pd.DataFrame(con.execute(text(
-            """SELECT brief_id, created_at, company, model, headline, brief, fallback_used, n_attempts, candidates,
-                      recommendations, narrative_fallback
-               FROM ai.brief WHERE prompt_version = 'v9' ORDER BY created_at""")).mappings().all())
+            """SELECT brief_id, created_at, company, model, prompt_version AS orig_version, headline, brief,
+                      fallback_used, n_attempts, candidates, recommendations, narrative_fallback
+               FROM ai.brief WHERE created_at >= :start ORDER BY created_at"""), {"start": START}).mappings().all())
 
 
 def _j(x) -> str:
@@ -148,7 +150,7 @@ def replay_one(base, row, eng) -> tuple[dict, list[dict]]:
                        for q in re.findall(r"Q[1-4] \d{4}", f.label)})
     out = {"brief_id": row["brief_id"], "replayed_at": stamp, "created_at": row["created_at"], "as_of": as_of,
            "company": row["company"], "orig_model": row["model"], "orig_headline": row["headline"],
-           "orig_fallback": bool(row["fallback_used"]), "orig_attempts": int(row["n_attempts"]),
+           "orig_version": row.get("orig_version"), "orig_fallback": bool(row["fallback_used"]), "orig_attempts": int(row["n_attempts"]),
            "orig_narrative_fallback": row.get("narrative_fallback"),
            "orig_recommendations": _j(row.get("recommendations")),
            "prompt_version": ai.PROMPT_VERSION, "code_tag": CODE_TAG, "model_used": r.model,
@@ -204,12 +206,12 @@ def complete(df: pd.DataFrame) -> pd.DataFrame:
 def summary(path: pathlib.Path) -> None:
     df = latest(path)
     done = complete(df)
-    print(f"\n{len(done)} of 75 days replayed cleanly; {len(df) - len(done)} hit a model error or crash (run again).")
+    print(f"\n{len(done)} days replayed cleanly; {len(df) - len(done)} hit a model error or crash (run again).")
     if done.empty:
         return
     n = len(done)
     print(f"REPLAY {done['prompt_version'].iloc[0]} ({done['code_tag'].iloc[0]}, {done['model_used'].iloc[0]}) on {n} days")
-    print(f"  brief: code text   v9 {int(done.orig_fallback.sum())}/{n}  ->  final {int(done.fallback_used.sum())}/{n}")
+    print(f"  brief: code text   that day {int(done.orig_fallback.sum())}/{n}  ->  final {int(done.fallback_used.sum())}/{n}")
     print(f"  brief: first draft passed (final) {int(done.first_draft_passed.sum())}/{n}")
     print(f"  story layer: code text used (final) {int(done.narrative_fallback.sum())}/{n}; "
           f"options shown {int((done.n_options > 0).sum())}/{n}")
@@ -223,8 +225,10 @@ def main() -> None:
     ap.add_argument("--limit", type=int, help="replay at most N days this time (resumable)")
     ap.add_argument("--out", help="output folder (default: documents/results_replay_<today>_<version>_<tag>)")
     args = ap.parse_args()
+    docs = ROOT.parent / "documents"
+    found = sorted(docs.glob(f"results_replay_*_{ai.PROMPT_VERSION}_{CODE_TAG}"))   # continue the same folder
     out = pathlib.Path(args.out) if args.out else \
-        ROOT.parent / "documents" / f"results_replay_{dt.date.today():%Y%m%d}_{ai.PROMPT_VERSION}_{CODE_TAG}"
+        (found[-1] if found else docs / f"results_replay_{dt.date.today():%Y%m%d}_{ai.PROMPT_VERSION}_{CODE_TAG}")
     out.mkdir(parents=True, exist_ok=True)
     bpath, apath = out / "replay_brief.csv", out / "replay_attempt.csv"
     done = set(complete(latest(bpath))["brief_id"]) if bpath.exists() else set()
@@ -235,7 +239,7 @@ def main() -> None:
     todo = briefs[~briefs["brief_id"].isin(done)]
     if args.limit:
         todo = todo.head(args.limit)
-    print(f"{len(briefs)} v9 days, {len(done)} already replayed, {len(todo)} to do now "
+    print(f"{len(briefs)} runs since {START}, {len(done)} already replayed, {len(todo)} to do now "
           f"(prompt {ai.PROMPT_VERSION}, model {base.ai.model}) -> {out}")
     quota_hits = 0
     for i, row in enumerate(todo.to_dict("records"), 1):
@@ -248,7 +252,7 @@ def main() -> None:
             tag = (f"brief {'code' if res['fallback_used'] else 'AI'}, pages {'code' if res['narrative_fallback'] else 'AI'}, "
                    f"{res['n_options']} options" + (f", MODEL ERROR x{res['model_errors']}" if res["model_errors"] else ""))
         print(f"[{i}/{len(todo)}] brief {row['brief_id']} {row['company']} {str(row['created_at'])[:10]}: "
-              f"v9 {'code' if row['fallback_used'] else 'AI'} -> final {tag}", flush=True)
+              f"{row.get('orig_version')} {'code' if row['fallback_used'] else 'AI'} -> final {tag}", flush=True)
         quota_hits = quota_hits + 1 if "429" in str(res.get("model_error_detail", "")) else 0
         if quota_hits >= 3:
             print("Daily model quota looks used up (3 days in a row): stopping. Run again after it resets.")
