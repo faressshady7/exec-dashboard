@@ -199,7 +199,11 @@ def latest(path: pathlib.Path) -> pd.DataFrame:
 def complete(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty:
         return df
-    ok = (df["error"].isna() | (df["error"] == "")) & (df["model_errors"].fillna(0) == 0)
+    # a busy model that the chain stepped around is part of the system; only a day where it forced code text
+    # (brief or page notes) is run again
+    hit = (df["model_errors"].fillna(0) > 0) & (df["fallback_used"].fillna(True).astype(bool)
+                                                 | df["narrative_fallback"].fillna(True).astype(bool))
+    ok = (df["error"].isna() | (df["error"] == "")) & ~hit
     return df[ok]
 
 
