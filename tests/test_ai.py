@@ -40,8 +40,10 @@ def test_checker_catches_invented_numbers(brief, bad):
 
 def test_page_numbers_are_not_figures():
     """v10's code resolution points to a page ('See page 5 ...'); the 5 is not a number the AI invented."""
-    assert check_numbers("See page 5 for how free cash flow moved, then pages 3 and 4.", FACTS).passed
-    assert not check_numbers("Free cash flow fell 7 pp on page 2.", FACTS).passed      # a real figure is still checked
+    far = [Fact("fcf", "Free cash flow", -1_670_000_000.0, "USD")]   # no fact near 1-5, so luck cannot pass it
+    assert check_numbers("See page 5 for how free cash flow moved, then pages 3 and 4.", far).passed
+    assert check_numbers("Free cash flow is -$1.67B; see page 2 and page 5.", far).passed
+    assert not check_numbers("Free cash flow fell 5 pp on page 2.", far).passed        # a real figure is still checked
 
 
 def test_formatting():

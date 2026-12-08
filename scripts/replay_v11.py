@@ -40,7 +40,7 @@ from dashboard.config import load_settings                                     #
 from dashboard.insights import Fact, Insight, narrative_facts, outlet_name     # noqa: E402
 
 START = "2026-11-03"     # every daily run from the first evaluated day (v9) until today
-CODE_TAG = "final"       # which code this replay measures; each tag gets its own results folder
+CODE_TAG = "final2"      # which code this replay measures; each tag gets its own results folder
 BRIEF_BUDGET_S = 300     # per day and airline (the live run has 900 s for three airlines); then code text is used
 MODEL_ERROR = ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "timed out", "timeout", "DEADLINE", "time budget")
 
